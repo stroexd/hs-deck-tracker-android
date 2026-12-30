@@ -322,6 +322,57 @@ class VisionTest {
         assertEquals(GameEvent.GameEnded(MatchResult.LOSS), events.last())
     }
 
+    /** French game up to turn 8, ending without a result screen. */
+    private fun frenchGame(opponent: String, own: String): List<OcrFrame> {
+        val versus = listOf(line(opponent, 0.315f, 0.71f, h = 0.02f), line(own, 0.69f, 0.71f, h = 0.02f))
+        val header = listOf(line("Main de départ", 0.495f, 0.125f), line("Confirmer", 0.495f, 0.875f, w = 0.05f))
+        val row = rowCard("Spymistress", 0.41f) + rowCard("Backstab", 0.58f)
+        val turns = listOf("FIN DU TOUR", "TOUR ADVERSE").map { line(it, 0.8f, 0.49f, h = 0.02f, w = 0.06f) }
+        return List(2) { frame(versus) } + List(3) { frame(header + row) } + List(3) { frame() } +
+            List(8) { turn -> List(20) { frame(turns[turn % 2]) } }.flatten()
+    }
+
+    @Test
+    fun nextGameStartsAfterMissedResult() {
+        val tracker = VisionGameTracker(index)
+        val first = frenchGame("GUERRIER", "VOLEUR").flatMap { tracker.onFrame(it) }
+        assertEquals(1, first.count { it == GameEvent.GameStarted })
+        repeat(60) { tracker.onFrame(frame(line("Jouer", 0.5f, 0.4f))) }
+        assertEquals(VisionGameTracker.Phase.PLAYING, tracker.phase)
+
+        val second = frenchGame("MAGE", "PRETRE").flatMap { tracker.onFrame(it) }
+        assertEquals(
+            listOf(
+                GameEvent.GameStarted,
+                GameEvent.ClassDetected(friendly = false, hsClass = HsClass.MAGE),
+                GameEvent.ClassDetected(friendly = true, hsClass = HsClass.PRIEST),
+            ),
+            second.take(3),
+        )
+        assertEquals(1, second.count { it == GameEvent.GameStarted })
+        assertEquals((1..8).map { GameEvent.TurnChanged(it) }, second.filterIsInstance<GameEvent.TurnChanged>())
+    }
+
+    @Test
+    fun nextGameStartsWhenOnlyTheMulliganIsSeen() {
+        val tracker = VisionGameTracker(index)
+        frenchGame("GUERRIER", "VOLEUR").forEach { tracker.onFrame(it) }
+        val second = frenchGame("MAGE", "PRETRE").drop(2).flatMap { tracker.onFrame(it) }
+        assertEquals(1, second.count { it == GameEvent.GameStarted })
+        assertEquals(2, second.count { it is GameEvent.FriendlyCardSeen })
+    }
+
+    @Test
+    fun runningGameIsNotRestartedByStrayTexts() {
+        val tracker = VisionGameTracker(index)
+        frenchGame("GUERRIER", "VOLEUR").forEach { tracker.onFrame(it) }
+        val versus = arrayOf(line("GUERRIER", 0.315f, 0.71f, h = 0.02f), line("VOLEUR", 0.69f, 0.71f, h = 0.02f))
+        val events = tracker.onFrame(frame(*versus)).toMutableList()
+        repeat(60) { events += tracker.onFrame(frame(endTurn(), line("If this is in your starting hand", 0.5f, 0.6f, w = 0.2f))) }
+        events += tracker.onFrame(frame(*versus))
+        assertTrue(events.none { it == GameEvent.GameStarted })
+    }
+
     @Test
     fun deckIdentification() {
         val seen = listOf(listOf(101), listOf(102), listOf(9104, 104))
