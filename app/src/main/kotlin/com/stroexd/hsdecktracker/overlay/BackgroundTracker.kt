@@ -32,6 +32,8 @@ class BackgroundTracker : AccessibilityService() {
     private var hearthstoneInFront = false
 
     private val endSession = Runnable { stopSession() }
+    private var startRetries = 0
+    private val retryStart = Runnable { if (hearthstoneInFront && recognizer == null) startSession() }
 
     override fun onServiceConnected() {
         // System UI, keyboards and permission dialogs appear over Hearthstone without leaving it
@@ -50,8 +52,13 @@ class BackgroundTracker : AccessibilityService() {
     }
 
     private fun setHearthstoneInFront(inFront: Boolean) {
-        if (inFront == hearthstoneInFront) return
+        if (inFront == hearthstoneInFront) {
+            if (inFront && recognizer == null) startSession()
+            return
+        }
         hearthstoneInFront = inFront
+        startRetries = 0
+        handler.removeCallbacks(retryStart)
         if (inFront) {
             handler.removeCallbacks(endSession)
             startSession()
@@ -65,18 +72,24 @@ class BackgroundTracker : AccessibilityService() {
     private fun startSession() {
         val container = appContainer
         if (!isSupported || !container.settings.value.backgroundTracking) return
-        // Screen sharing started by hand keeps the job
-        if (recognizer == null && container.recognition.value.active) return
+        // Screen sharing started by hand keeps the job; the last session may also still be shutting down
+        if (recognizer == null && container.recognition.value.active) {
+            handler.removeCallbacks(retryStart)
+            if (startRetries++ < MAX_START_RETRIES) handler.postDelayed(retryStart, START_RETRY_MS)
+            return
+        }
         val window = overlay ?: OverlayWindow(this, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, onClose = { overlay?.hide() })
             .also { overlay = it }
         if (container.settings.value.showOverlay) window.show()
         if (recognizer == null && Build.VERSION.SDK_INT >= 30) {
-            recognizer = startScreenRecognition(
+            var started: ScreenRecognizer? = null
+            started = startScreenRecognition(
                 AccessibilityScreenshotSource(this),
                 maskProvider = { window.bounds },
                 isActive = { hearthstoneInFront },
-                onStopped = { handler.post { recognizer = null } },
+                onStopped = { handler.post { if (recognizer === started) recognizer = null } },
             )
+            recognizer = started
         }
     }
 
@@ -90,6 +103,8 @@ class BackgroundTracker : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
+        hearthstoneInFront = false
+        handler.removeCallbacks(retryStart)
         handler.removeCallbacks(endSession)
         stopSession()
         super.onDestroy()
@@ -97,6 +112,8 @@ class BackgroundTracker : AccessibilityService() {
 
     companion object {
         private const val SESSION_TIMEOUT_MS = 10 * 60_000L
+        private const val START_RETRY_MS = 1_000L
+        private const val MAX_START_RETRIES = 5
 
         val isSupported: Boolean get() = Build.VERSION.SDK_INT >= 30
 
