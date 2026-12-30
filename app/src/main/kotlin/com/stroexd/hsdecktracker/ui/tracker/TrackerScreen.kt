@@ -42,6 +42,7 @@ import androidx.navigation.NavHostController
 import com.stroexd.hsdecktracker.R
 import com.stroexd.hsdecktracker.overlay.BackgroundTracker
 import com.stroexd.hsdecktracker.overlay.OverlayLauncher
+import com.stroexd.hsdecktracker.overlay.rememberBackgroundTrackerStopped
 import com.stroexd.hsdecktracker.overlay.rememberBackgroundTracking
 import com.stroexd.hsdecktracker.overlay.rememberTrackingStarter
 import com.stroexd.hsdecktracker.ui.LocalAppContainer
@@ -63,6 +64,7 @@ fun TrackerScreen(navController: NavHostController) {
     val recognition by container.recognition.collectAsStateWithLifecycle()
     val startOverlay = rememberTrackingStarter()
     val background = rememberBackgroundTracking()
+    val trackerStopped = rememberBackgroundTrackerStopped() && settings.backgroundTracking
     var showBackgroundSetup by remember { mutableStateOf(false) }
     LaunchedEffect(background) {
         if (background) showBackgroundSetup = false
@@ -106,20 +108,35 @@ fun TrackerScreen(navController: NavHostController) {
                             when {
                                 recognition.active -> R.string.waiting_for_game
                                 background -> R.string.background_tracking_on
+                                trackerStopped -> R.string.background_tracking_stopped
                                 else -> R.string.track_automatically
                             },
                         ),
-                        message = if (!recognition.active && background) stringResource(R.string.just_open_hearthstone) else null,
+                        message = when {
+                            recognition.active -> null
+                            background -> stringResource(R.string.just_open_hearthstone)
+                            trackerStopped -> stringResource(R.string.background_tracking_restart)
+                            else -> null
+                        },
                         actions = if (recognition.active) {
                             null
                         } else {
                             {
-                                Button(onClick = { if (needsSetup) showBackgroundSetup = true else startOverlay() }) {
+                                Button(
+                                    onClick = {
+                                        when {
+                                            trackerStopped -> BackgroundTracker.openAccessibilitySettings(context)
+                                            needsSetup -> showBackgroundSetup = true
+                                            else -> startOverlay()
+                                        }
+                                    },
+                                ) {
                                     Icon(Icons.Filled.PlayArrow, contentDescription = null)
                                     Text(
                                         stringResource(
                                             when {
                                                 background -> R.string.open_hearthstone
+                                                trackerStopped -> R.string.open_accessibility
                                                 needsSetup -> R.string.set_up
                                                 else -> R.string.play_and_track_button
                                             },

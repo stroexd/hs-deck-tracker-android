@@ -13,6 +13,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +29,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.stroexd.hsdecktracker.R
 import com.stroexd.hsdecktracker.appContainer
 import com.stroexd.hsdecktracker.ui.toast
+import kotlinx.coroutines.delay
 
 object OverlayLauncher {
     const val HEARTHSTONE_PACKAGE = "com.blizzard.wtcg.hearthstone"
@@ -75,10 +77,25 @@ fun rememberBackgroundTrackerEnabled(): Boolean {
     return enabled
 }
 
+/** Switched on in Android's settings but not running, see [BackgroundTracker.connected]. */
+@Composable
+fun rememberBackgroundTrackerStopped(): Boolean {
+    val missing = rememberBackgroundTrackerEnabled() && !BackgroundTracker.connected.collectAsStateWithLifecycle().value
+    var stopped by remember { mutableStateOf(false) }
+    LaunchedEffect(missing) {
+        // Android connects the service shortly after the app started
+        if (missing) delay(CONNECT_GRACE_MS)
+        stopped = missing
+    }
+    return stopped && missing
+}
+
+private const val CONNECT_GRACE_MS = 3_000L
+
 @Composable
 fun rememberBackgroundTracking(): Boolean {
     val settings by LocalContext.current.appContainer.settings.settings.collectAsStateWithLifecycle()
-    return rememberBackgroundTrackerEnabled() && settings.backgroundTracking
+    return rememberBackgroundTrackerEnabled() && settings.backgroundTracking && !rememberBackgroundTrackerStopped()
 }
 
 @Composable

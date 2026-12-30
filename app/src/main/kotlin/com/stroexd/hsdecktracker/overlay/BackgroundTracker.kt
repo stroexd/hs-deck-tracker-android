@@ -16,6 +16,9 @@ import com.stroexd.hsdecktracker.appContainer
 import com.stroexd.hsdecktracker.vision.AccessibilityScreenshotSource
 import com.stroexd.hsdecktracker.vision.ScreenRecognizer
 import com.stroexd.hsdecktracker.vision.startScreenRecognition
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Tracks in the background: as soon as Hearthstone is in front, the overlay appears and the screen is read through
@@ -34,6 +37,7 @@ class BackgroundTracker : AccessibilityService() {
     private val endSession = Runnable { stopSession() }
 
     override fun onServiceConnected() {
+        _connected.value = true
         // System UI, keyboards and permission dialogs appear over Hearthstone without leaving it
         passingPackages = setOf(packageName, "android", "com.android.systemui", "com.android.permissioncontroller", "com.google.android.permissioncontroller") +
             getSystemService(InputMethodManager::class.java).enabledInputMethodList.map { it.packageName }
@@ -89,6 +93,11 @@ class BackgroundTracker : AccessibilityService() {
 
     override fun onInterrupt() = Unit
 
+    override fun onUnbind(intent: Intent?): Boolean {
+        _connected.value = false
+        return super.onUnbind(intent)
+    }
+
     override fun onDestroy() {
         handler.removeCallbacks(endSession)
         stopSession()
@@ -99,6 +108,14 @@ class BackgroundTracker : AccessibilityService() {
         private const val SESSION_TIMEOUT_MS = 10 * 60_000L
 
         val isSupported: Boolean get() = Build.VERSION.SDK_INT >= 30
+
+        private val _connected = MutableStateFlow(false)
+
+        /**
+         * Whether the service is running. It can be switched on and still be dead: after killing the app, some
+         * devices (seen on HyperOS) only start it again once it was switched off and on.
+         */
+        val connected: StateFlow<Boolean> = _connected.asStateFlow()
 
         fun isEnabled(context: Context): Boolean {
             val enabled = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()

@@ -79,6 +79,7 @@ import com.stroexd.hsdecktracker.core.vision.OverlaySide
 import com.stroexd.hsdecktracker.overlay.BackgroundTracker
 import com.stroexd.hsdecktracker.overlay.OverlayLauncher
 import com.stroexd.hsdecktracker.overlay.rememberBackgroundTrackerEnabled
+import com.stroexd.hsdecktracker.overlay.rememberBackgroundTrackerStopped
 import com.stroexd.hsdecktracker.overlay.rememberTrackingStarter
 import com.stroexd.hsdecktracker.ui.LocalAppContainer
 import com.stroexd.hsdecktracker.ui.components.SectionHeader
@@ -106,6 +107,7 @@ fun SettingsScreen(navController: NavHostController) {
     var showSets by rememberSaveable { mutableStateOf(false) }
     val gameLocale by container.gameLocale.collectAsStateWithLifecycle()
     val trackerEnabled = rememberBackgroundTrackerEnabled()
+    val trackerStopped = rememberBackgroundTrackerStopped()
     var showBackgroundSetup by remember { mutableStateOf(false) }
     LaunchedEffect(trackerEnabled) {
         if (trackerEnabled) showBackgroundSetup = false
@@ -332,12 +334,22 @@ fun SettingsScreen(navController: NavHostController) {
                             Column(Modifier.weight(1f)) {
                                 Text(stringResource(R.string.background_tracking))
                                 Text(
-                                    stringResource(if (trackerEnabled) R.string.background_tracking_ready else R.string.background_tracking_off),
+                                    stringResource(
+                                        when {
+                                            trackerStopped -> R.string.background_tracking_restart
+                                            trackerEnabled -> R.string.background_tracking_ready
+                                            else -> R.string.background_tracking_off
+                                        },
+                                    ),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (trackerStopped) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            if (trackerEnabled) {
+                            if (trackerStopped) {
+                                FilledTonalButton(onClick = { BackgroundTracker.openAccessibilitySettings(context) }) {
+                                    Text(stringResource(R.string.open_accessibility))
+                                }
+                            } else if (trackerEnabled) {
                                 Switch(checked = settings.backgroundTracking, onCheckedChange = { v -> update { it.copy(backgroundTracking = v) } })
                             } else {
                                 FilledTonalButton(onClick = { showBackgroundSetup = true }) { Text(stringResource(R.string.set_up)) }
