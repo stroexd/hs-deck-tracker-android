@@ -1,6 +1,7 @@
 package com.stroexd.hsdecktracker.core.tracker
 
 import com.stroexd.hsdecktracker.core.deck.Deck
+import com.stroexd.hsdecktracker.core.stats.MatchRecord
 
 object DeckIdentifier {
     data class Score(val deck: Deck, val matched: Int, val unmatched: Int)
@@ -19,6 +20,12 @@ object DeckIdentifier {
             }
         }
         return Score(deck, matched, unmatched)
+    }
+
+    /** Close decks often match equally well: the one played last is the best guess. */
+    fun byLastPlayed(decks: List<Deck>, matches: List<MatchRecord>): List<Deck> {
+        val lastPlayed = matches.groupBy { it.deckId }.mapValues { (_, games) -> games.maxOf { it.timestamp } }
+        return decks.sortedWith(compareByDescending<Deck> { lastPlayed[it.id] ?: 0L }.thenByDescending { it.updatedAt })
     }
 
     fun identify(seen: List<List<Int>>, candidates: List<Deck>, minMatches: Int = 2): Deck? {

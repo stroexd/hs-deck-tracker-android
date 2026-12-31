@@ -18,12 +18,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.ArrowDropUp
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Button
@@ -99,16 +103,29 @@ fun TrackerPanel(
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val rowHeight = if (compact) 30.dp else 40.dp
+    // Without a deck the deck tab itself offers the choice
+    val canSwitchDeck = onSelectDeck != null && decks.isNotEmpty() && state.deckCards.isNotEmpty()
+    var switchingDeck by remember(state.startedAt) { mutableStateOf(false) }
     Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    state.deckName.ifBlank { stringResource(R.string.detecting_deck) },
-                    style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            Column(Modifier.weight(1f).clickable(enabled = canSwitchDeck) { switchingDeck = !switchingDeck }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        state.deckName.ifBlank { stringResource(R.string.detecting_deck) },
+                        style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (canSwitchDeck) {
+                        Icon(
+                            if (switchingDeck) Icons.Filled.ArrowDropUp else Icons.Filled.ArrowDropDown,
+                            contentDescription = stringResource(if (switchingDeck) R.string.close_selection else R.string.choose_deck_manually),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
                 Text(
                     listOfNotNull(
                         if (compact) {
@@ -155,7 +172,17 @@ fun TrackerPanel(
             )
         }
         Box(Modifier.weight(1f, fill = !compact)) {
-            if (tab == 0) {
+            if (switchingDeck && canSwitchDeck) {
+                LazyColumn(
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    deckChoices(deckCandidates(decks, state)) {
+                        onSelectDeck?.invoke(it)
+                        switchingDeck = false
+                    }
+                }
+            } else if (tab == 0) {
                 DeckTab(state, db, showOdds, rowHeight, onUpdate, decks, onSelectDeck)
             } else {
                 OpponentTab(state, db, predictions, compact, rowHeight, onUpdate, onTextInputChange)
@@ -285,9 +312,7 @@ private fun UnknownDeck(
     onSelectDeck: ((Deck) -> Unit)?,
 ) {
     var choosing by remember { mutableStateOf(false) }
-    val candidates = remember(decks, state.playerClass) {
-        decks.sortedWith(compareByDescending<Deck> { it.heroClass == state.playerClass }.thenByDescending { it.updatedAt })
-    }
+    val candidates = remember(decks, state.playerClass) { deckCandidates(decks, state) }
     LazyColumn(
         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -315,24 +340,30 @@ private fun UnknownDeck(
                 }
             }
             if (choosing) {
-                items(candidates.size, key = { "deck-${candidates[it].id}" }) { index ->
-                    val deck = candidates[index]
-                    Surface(
-                        onClick = {
-                            onSelectDeck(deck)
-                            choosing = false
-                        },
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(8.dp).clip(CircleShape).background(deck.heroClass.uiColor))
-                            Spacer(Modifier.width(6.dp))
-                            Text(deck.name, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
+                deckChoices(candidates) {
+                    onSelectDeck(it)
+                    choosing = false
                 }
+            }
+        }
+    }
+}
+
+private fun deckCandidates(decks: List<Deck>, state: TrackerState): List<Deck> =
+    decks.sortedWith(compareByDescending<Deck> { it.heroClass == state.playerClass }.thenByDescending { it.updatedAt })
+
+private fun LazyListScope.deckChoices(decks: List<Deck>, onSelect: (Deck) -> Unit) {
+    items(decks, key = { "deck-${it.id}" }) { deck ->
+        Surface(
+            onClick = { onSelect(deck) },
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(deck.heroClass.uiColor))
+                Spacer(Modifier.width(6.dp))
+                Text(deck.name, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
