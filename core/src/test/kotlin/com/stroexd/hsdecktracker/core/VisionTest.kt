@@ -374,6 +374,28 @@ class VisionTest {
     }
 
     @Test
+    fun classNamesInARunningGameDoNotLoseItsResult() {
+        val tracker = VisionGameTracker(index)
+        frenchGame("GUERRIER", "VOLEUR").forEach { tracker.onFrame(it) }
+        val versus = arrayOf(line("GUERRIER", 0.315f, 0.71f, h = 0.02f), line("VOLEUR", 0.69f, 0.71f, h = 0.02f))
+        val events = List(4) { frame(*versus) }.flatMap { tracker.onFrame(it) } +
+            List(2) { frame(resultText("VICTOIRE")) }.flatMap { tracker.onFrame(it) }
+        assertEquals(listOf<GameEvent>(GameEvent.GameEnded(MatchResult.WIN)), events)
+    }
+
+    @Test
+    fun nextGameStartsWhenTheMulliganHeaderIsMisread() {
+        val tracker = VisionGameTracker(index)
+        frenchGame("GUERRIER", "VOLEUR").forEach { tracker.onFrame(it) }
+        val row = rowCard("Spymistress", 0.41f) + rowCard("Backstab", 0.58f)
+        val versus = listOf(line("MAGE", 0.315f, 0.71f, h = 0.02f), line("PRETRE", 0.69f, 0.71f, h = 0.02f))
+        val events = (List(2) { frame(versus) } + List(3) { frame(row + line("Confirmer", 0.495f, 0.875f, w = 0.05f)) })
+            .flatMap { tracker.onFrame(it) }
+        assertEquals(1, events.count { it == GameEvent.GameStarted })
+        assertTrue(GameEvent.ClassDetected(friendly = false, hsClass = HsClass.MAGE) in events)
+    }
+
+    @Test
     fun deckIdentification() {
         val seen = listOf(listOf(101), listOf(102), listOf(9104, 104))
         val otherDeck = Deck(id = "other", name = "Anderes", heroClass = HsClass.ROGUE, cards = mapOf(105 to 2, 202 to 2))
