@@ -84,6 +84,7 @@ class VisionGameTracker(
 
     private class FrameInfo(
         val mulliganSignal: Boolean,
+        val mulliganHeader: Boolean,
         val turn: Boolean?,
         val yourTurnBanner: Boolean,
         val result: MatchResult?,
@@ -93,9 +94,10 @@ class VisionGameTracker(
         val opponentClass: HsClass?,
         val cards: List<CardLine>,
     ) {
+        val isVersus: Boolean get() = friendlyClass != null && opponentClass != null
+
         val isGameIntro: Boolean
-            get() = (friendlyClass != null && opponentClass != null) ||
-                (mulliganSignal && (friendlyClass != null || opponentClass != null))
+            get() = isVersus || (mulliganSignal && (friendlyClass != null || opponentClass != null))
     }
 
     private val ids = HashMap<String, List<Int>>()
@@ -120,6 +122,10 @@ class VisionGameTracker(
         var framesWithoutRow = 0
         var keptFrames = 0
         var lastMulliganSignal = startedAt
+        var lastIntro = startedAt
+        var nextIntroFrames = 0
+        var nextVersus: FrameInfo? = null
+        var nextVersusAt = 0L
 
         var turnState: Boolean? = null
         var pendingTurn: Boolean? = null
@@ -189,15 +195,46 @@ class VisionGameTracker(
                     }
                 }
             }
-            Phase.MULLIGAN -> onMulliganFrame(f, now, events)
-            Phase.PLAYING -> onPlayingFrame(f, now, events)
+            Phase.MULLIGAN -> {
+                if (f.isGameIntro || f.mulliganSignal) game.lastIntro = now
+                onMulliganFrame(f, now, events)
+            }
+            Phase.PLAYING -> if (isNextGame(f, now)) {
+                log { "Next game started, the result of the last one was missed" }
+                val versus = game.nextVersus
+                startGame(events, now)
+                phase = Phase.MULLIGAN
+                versus?.let { updateClasses(it, events) }
+                onMulliganFrame(f, now, events)
+            } else {
+                onPlayingFrame(f, now, events)
+            }
         }
         return events
+    }
+
+    /**
+     * The result screen can be missed (skipped, app closed): a new mulligan also ends the game. Class names alone
+     * don't, they may be misread in a running game and its result would be lost.
+     */
+    private fun isNextGame(f: FrameInfo, now: Long): Boolean {
+        if (game.nextVersus != null && now - game.nextVersusAt > VERSUS_MEMORY_MILLIS) game.nextVersus = null
+        val mulligan = f.mulliganHeader || (game.nextVersus != null && f.mulliganSignal && mulliganCards(f).size >= 2)
+        if (f.result != null || !(f.isVersus || mulligan)) return false
+        // The intro of the running game may linger for a moment
+        if (now - game.lastIntro > INTRO_GAP_MILLIS) game.nextIntroFrames = 1 else if (game.nextIntroFrames > 0) game.nextIntroFrames++
+        game.lastIntro = now
+        if (f.isVersus && game.nextIntroFrames > 0) {
+            game.nextVersus = f
+            game.nextVersusAt = now
+        }
+        return mulligan && game.nextIntroFrames >= 2
     }
 
     private fun classify(frame: OcrFrame): FrameInfo {
         val lines = frame.lines.map { ScreenRegions.toBoard(it, frame.aspect) }
         var mulliganSignal = false
+        var mulliganHeader = false
         var turn: Boolean? = null
         var banner = false
         var result: MatchResult? = null
@@ -214,6 +251,7 @@ class VisionGameTracker(
             UiKeywords.localeOf(normalized)?.let(::voteLocale)
             if (UiKeywords.matches(normalized, UiKeywords.confirm) || UiKeywords.matches(normalized, UiKeywords.mulligan)) {
                 mulliganSignal = true
+                if (ScreenRegions.isHeader(line) && normalized in UiKeywords.mulligan) mulliganHeader = true
                 continue
             }
             if (ScreenRegions.isHeader(line) && normalized in UiKeywords.choice) {
@@ -269,6 +307,7 @@ class VisionGameTracker(
         val outsideHand = cards.filter { !ScreenRegions.isHand(it.line) }
         return FrameInfo(
             mulliganSignal = mulliganSignal,
+            mulliganHeader = mulliganHeader,
             turn = if (banner) true else turn,
             yourTurnBanner = banner,
             result = result,
@@ -516,6 +555,8 @@ class VisionGameTracker(
         private const val PLAYED_MIN_MILLIS = 2_000L
         private const val RESTART_COOLDOWN_MILLIS = 15_000L
         private const val MID_GAME_AFTER_END_MILLIS = 120_000L
+        private const val INTRO_GAP_MILLIS = 20_000L
+        private const val VERSUS_MEMORY_MILLIS = 60_000L
         private const val MULLIGAN_TIMEOUT_MILLIS = 60_000L
         private const val CHOICE_MEMORY_MILLIS = 6_000L
         private const val BANNER_HOLD_MILLIS = 3_000L
