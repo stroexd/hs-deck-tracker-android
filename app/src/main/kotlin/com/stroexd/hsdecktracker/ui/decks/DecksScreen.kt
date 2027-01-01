@@ -77,6 +77,7 @@ import com.stroexd.hsdecktracker.core.stats.StatsCalculator
 import com.stroexd.hsdecktracker.core.stats.WinRate
 import com.stroexd.hsdecktracker.core.util.formatPercent
 import com.stroexd.hsdecktracker.overlay.BackgroundTracker
+import com.stroexd.hsdecktracker.overlay.rememberBackgroundTrackerStopped
 import com.stroexd.hsdecktracker.overlay.rememberBackgroundTracking
 import com.stroexd.hsdecktracker.overlay.rememberTrackingStarter
 import com.stroexd.hsdecktracker.ui.LocalAppContainer
@@ -128,6 +129,7 @@ fun DecksScreen(
     val recognition by container.recognition.collectAsStateWithLifecycle()
     val startTracking = rememberTrackingStarter()
     val background = rememberBackgroundTracking()
+    val trackerStopped = rememberBackgroundTrackerStopped() && settings.backgroundTracking
     var showBackgroundSetup by remember { mutableStateOf(false) }
     LaunchedEffect(background) {
         if (background) showBackgroundSetup = false
@@ -226,6 +228,7 @@ fun DecksScreen(
                         when {
                             background -> R.string.background_tracking_on
                             recognition.active -> R.string.tracker_active
+                            trackerStopped -> R.string.background_tracking_stopped
                             BackgroundTracker.isSupported -> R.string.track_automatically
                             else -> R.string.play_and_track
                         },
@@ -233,10 +236,17 @@ fun DecksScreen(
                     subtitle = when {
                         recognition.active -> stringResource(recognition.phase.labelRes())
                         background -> stringResource(R.string.just_open_hearthstone)
+                        trackerStopped -> stringResource(R.string.background_tracking_restart)
                         BackgroundTracker.isSupported -> stringResource(R.string.set_up_once)
                         else -> null
                     },
-                    onClick = { if (background || !BackgroundTracker.isSupported) startTracking() else showBackgroundSetup = true },
+                    onClick = {
+                        when {
+                            background || !BackgroundTracker.isSupported -> startTracking()
+                            trackerStopped -> BackgroundTracker.openAccessibilitySettings(context)
+                            else -> showBackgroundSetup = true
+                        }
+                    },
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
                 )
             }

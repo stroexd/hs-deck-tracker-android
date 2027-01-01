@@ -532,6 +532,8 @@
     <string name="background_tracker_description">Starts tracking when Hearthstone opens and reads the game screen on the device. It only notices which app is in front; other apps are not read.</string>
     <string name="background_tracking">Background tracking</string>
     <string name="background_tracking_on">Background tracking on</string>
+    <string name="background_tracking_stopped">Background tracking stopped</string>
+    <string name="background_tracking_restart">Stopped by Android: turn it off and on under Accessibility</string>
     <string name="background_tracking_ready">Starts by itself with Hearthstone</string>
     <string name="background_tracking_off">Not set up</string>
     <string name="just_open_hearthstone">Just open Hearthstone</string>
