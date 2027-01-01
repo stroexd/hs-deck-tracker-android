@@ -121,11 +121,11 @@ jobs:
           echo "SIGNING_KEYSTORE=$RUNNER_TEMP/keys.p12" >> "$GITHUB_ENV"
 
       - name: Build
-        run: ./gradlew --no-daemon :core:test :app:assembleRelease -PversionCode="$VERSION_CODE" -PversionName="$VERSION"
+        run: ./gradlew --no-daemon :core:test :app:assembleGithubRelease -PversionCode="$VERSION_CODE" -PversionName="$VERSION"
 
       - name: Check the APK
         run: |
-          apk=app/build/outputs/apk/release/app-release.apk
+          apk=app/build/outputs/apk/github/release/app-github-release.apk
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n1)apksigner"
           "$apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/certs.txt"
           if grep -q "CN=Android Debug" "$RUNNER_TEMP/certs.txt"; then
@@ -171,3 +171,10 @@ jobs:
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -q -m "F-Droid repository with version $VERSION"
           git push -f "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" fdroid
+
+  play:
+    needs: [ version, release ]
+    uses: ./.github/workflows/play.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+    secrets: inherit

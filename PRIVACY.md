@@ -12,7 +12,7 @@ and no tracking.
 
 ## Screen access
 - **Screen sharing:** Android asks for permission every session; you can stop it at any time from the notification.
-- **Background tracking (Android 11+):** the app's accessibility service notices which app is in front and
+- **Background tracking (Android 11+, not in the Google Play version):** the app's accessibility service notices which app is in front and
   takes screenshots only while Hearthstone is. It never reads the content of other apps. You switch it on and off in
   Android's accessibility settings.
 
@@ -21,7 +21,8 @@ The app downloads public data only; no personal data is sent:
 - card data and images from HearthstoneJSON (api.hearthstonejson.com, art.hearthstonejson.com),
 - set names from HearthSim's copy of the game texts (raw.githubusercontent.com),
 - meta statistics from HSReplay.net, or from a deck list URL you enter yourself,
-- new versions of the app from its GitHub releases (github.com), unless automatic updates are switched off.
+- new versions of the app from its GitHub releases (github.com), unless automatic updates are switched off (the
+  Google Play version is updated by Google Play only).
 
 These services see the usual technical data of any web request (such as your IP address) under their own privacy
 policies.

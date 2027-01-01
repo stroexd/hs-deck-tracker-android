@@ -16,7 +16,7 @@ class HsApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
-        AppUpdates.schedule(this)
+        if (BuildConfig.SELF_UPDATE) AppUpdates.schedule(this)
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =

@@ -12,6 +12,7 @@ import android.provider.Settings
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.inputmethod.InputMethodManager
+import com.stroexd.hsdecktracker.BuildConfig
 import com.stroexd.hsdecktracker.appContainer
 import com.stroexd.hsdecktracker.vision.AccessibilityScreenshotSource
 import com.stroexd.hsdecktracker.vision.ScreenRecognizer
@@ -115,7 +116,7 @@ class BackgroundTracker : AccessibilityService() {
         private const val START_RETRY_MS = 1_000L
         private const val MAX_START_RETRIES = 5
 
-        val isSupported: Boolean get() = Build.VERSION.SDK_INT >= 30
+        val isSupported: Boolean get() = BuildConfig.BACKGROUND_TRACKING && Build.VERSION.SDK_INT >= 30
 
         fun isEnabled(context: Context): Boolean {
             val enabled = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()

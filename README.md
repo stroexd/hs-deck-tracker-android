@@ -164,7 +164,7 @@ Full policy: [PRIVACY.md](PRIVACY.md).
 
 ```bash
 ./gradlew :core:test            # unit tests of the platform-independent core
-./gradlew :app:assembleDebug    # debug APK
+./gradlew :app:assembleGithubDebug    # debug APK
 ```
 
 The APK holds ARM libraries only. For an x86_64 emulator build with `-Pabis=x86_64`; recognition needs Hearthstone and

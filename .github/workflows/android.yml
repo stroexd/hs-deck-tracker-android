@@ -23,16 +23,16 @@ jobs:
       - name: Unit tests (core)
         run: ./gradlew --no-daemon :core:test
 
-      - name: Build APK
-        run: ./gradlew --no-daemon :app:assembleRelease
+      - name: Build APK and Play bundle
+        run: ./gradlew --no-daemon :app:assembleGithubRelease :app:bundlePlayRelease
 
       - name: APK size
         run: |
-          ls -l app/build/outputs/apk/release/app-release.apk
-          unzip -lv app/build/outputs/apk/release/app-release.apk | sort -k3 -nr | head -n 12
+          ls -l app/build/outputs/apk/github/release/app-github-release.apk
+          unzip -lv app/build/outputs/apk/github/release/app-github-release.apk | sort -k3 -nr | head -n 12
 
       - name: Check 16 KB page alignment
-        run: python3 scripts/check_16kb_alignment.py app/build/outputs/apk/release/app-release.apk
+        run: python3 scripts/check_16kb_alignment.py app/build/outputs/apk/github/release/app-github-release.apk app/build/outputs/bundle/playRelease/app-play-release.aab
 
       - name: Build the F-Droid repository (throwaway key)
         run: |
@@ -40,7 +40,7 @@ jobs:
           export SIGNING_PASSWORD=$(openssl rand -hex 16)
           keytool -genkeypair -keystore "$RUNNER_TEMP/test.p12" -storetype PKCS12 -alias fdroid -keyalg RSA \
             -keysize 2048 -validity 1 -dname "CN=Test" -storepass:env SIGNING_PASSWORD
-          scripts/fdroid-repo.sh app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/test.p12" "$RUNNER_TEMP/fdroid"
+          scripts/fdroid-repo.sh app/build/outputs/apk/github/release/app-github-release.apk "$RUNNER_TEMP/test.p12" "$RUNNER_TEMP/fdroid"
           ls -R "$RUNNER_TEMP/fdroid/repo"
           test -f "$RUNNER_TEMP/fdroid/repo/entry.jar"
           ls "$RUNNER_TEMP"/fdroid/repo/com.stroexd.hsdecktracker_*.apk
@@ -57,5 +57,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: hs-deck-tracker-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: app/build/outputs/apk/github/release/*.apk
           if-no-files-found: error

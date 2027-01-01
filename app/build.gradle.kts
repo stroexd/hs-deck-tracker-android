@@ -39,6 +39,21 @@ android {
         }
     }
 
+    flavorDimensions += "store"
+    productFlavors {
+        create("github") {
+            dimension = "store"
+            buildConfigField("boolean", "BACKGROUND_TRACKING", "true")
+            buildConfigField("boolean", "SELF_UPDATE", "true")
+        }
+        // Google Play forbids self-updates and restricts accessibility services: tracking by screen sharing only
+        create("play") {
+            dimension = "store"
+            buildConfigField("boolean", "BACKGROUND_TRACKING", "false")
+            buildConfigField("boolean", "SELF_UPDATE", "false")
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
