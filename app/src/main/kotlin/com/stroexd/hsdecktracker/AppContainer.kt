@@ -25,6 +25,7 @@ import com.stroexd.hsdecktracker.core.meta.MetaDeck
 import com.stroexd.hsdecktracker.core.meta.MetaSnapshot
 import com.stroexd.hsdecktracker.core.meta.OpponentPredictor
 import com.stroexd.hsdecktracker.core.stats.MatchResult
+import com.stroexd.hsdecktracker.core.tracker.DeckIdentifier
 import com.stroexd.hsdecktracker.core.tracker.GameEvent
 import com.stroexd.hsdecktracker.core.tracker.TrackerController
 import com.stroexd.hsdecktracker.core.tracker.TrackerState
@@ -140,9 +141,8 @@ class AppContainer(context: Context) {
             combine(meta.state, cards.state) { metaState, cardState -> metaState.snapshots[GameFormat.STANDARD] to cardState.db }
                 .collect { (snapshot, db) -> followRotation(snapshot, db) }
         }
-        tracker.deckCandidates = {
-            decks.decks.value.sortedByDescending { it.updatedAt } + metaDecks().map { it.toDeck(0) }
-        }
+        tracker.savedDecks = { DeckIdentifier.byLastPlayed(decks.decks.value, matches.matches.value) }
+        tracker.deckCandidates = { tracker.savedDecks() + metaDecks().map { it.toDeck(0) } }
         tracker.preferredOpponentIds = { metaDecks().flatMapTo(HashSet()) { it.cards.keys } }
     }
 

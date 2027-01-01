@@ -3,6 +3,7 @@ package com.stroexd.hsdecktracker.core
 import com.stroexd.hsdecktracker.core.cards.CardDatabase
 import com.stroexd.hsdecktracker.core.cards.HsClass
 import com.stroexd.hsdecktracker.core.deck.Deck
+import com.stroexd.hsdecktracker.core.stats.MatchRecord
 import com.stroexd.hsdecktracker.core.stats.MatchResult
 import com.stroexd.hsdecktracker.core.stats.MatchSource
 import com.stroexd.hsdecktracker.core.stats.TimelineType
@@ -447,6 +448,78 @@ class VisionTest {
         assertEquals(MatchSource.AUTO, record.source)
         assertEquals(4, record.timeline.count { it.type == TimelineType.DRAW })
         assertEquals(1, record.timeline.count { it.type == TimelineType.RETURN })
+    }
+
+    /** Differs from [rogueDeck] by one card: 202 instead of 103. */
+    private val closeDeck = rogueDeck.copy(id = "close", name = "Close", cards = mapOf(101 to 2, 102 to 2, 202 to 1, 104 to 2, 105 to 2))
+
+    private fun closeDecksController(vararg priority: Deck) = TrackerController(clock = { 0L }).apply {
+        savedDecks = { priority.toList() }
+        deckCandidates = savedDecks
+    }
+
+    private fun TrackerController.see(vararg ids: Int) = ids.forEach { onGameEvent(GameEvent.FriendlyCardSeen(listOf(it)), db) }
+
+    @Test
+    fun savedDeckTakesOverAsSoonAsItMatchesBetter() {
+        val controller = closeDecksController(closeDeck, rogueDeck)
+        controller.onGameEvent(GameEvent.GameStarted, db)
+        controller.see(101, 102, 105)
+        assertEquals("close", controller.state.value?.deckId)
+        controller.see(103)
+        val state = assertNotNull(controller.state.value)
+        assertEquals("rogue", state.deckId)
+        assertEquals(5, state.remainingCount)
+        assertEquals(emptyList(), state.extraDraws)
+        controller.see(301)
+        assertEquals("rogue", controller.state.value?.deckId)
+    }
+
+    @Test
+    fun metaDeckDoesNotReplaceTheSavedOne() {
+        val controller = closeDecksController(closeDeck)
+        controller.deckCandidates = { listOf(closeDeck, rogueDeck) }
+        controller.onGameEvent(GameEvent.GameStarted, db)
+        controller.see(101, 102, 105, 103)
+        assertEquals("close", controller.state.value?.deckId)
+    }
+
+    @Test
+    fun replacedCardDrawnAgainIsNotASecondCopy() {
+        val single = rogueDeck.copy(id = "single", cards = mapOf(101 to 1, 102 to 2, 103 to 1, 104 to 2, 105 to 2))
+        val controller = closeDecksController(single, rogueDeck)
+        controller.onGameEvent(GameEvent.GameStarted, db)
+        controller.see(101, 102)
+        controller.onGameEvent(GameEvent.FriendlyCardMulliganed(listOf(101)), db)
+        controller.see(105, 101)
+        assertEquals("single", controller.state.value?.deckId)
+        controller.see(101)
+        assertEquals("rogue", controller.state.value?.deckId)
+    }
+
+    @Test
+    fun deckPickedByHandStaysForTheGameAndStartsTheNext() {
+        val controller = closeDecksController(rogueDeck, closeDeck)
+        controller.onGameEvent(GameEvent.GameStarted, db)
+        controller.see(101, 102)
+        controller.selectDeckForCurrentGame(closeDeck, db)
+        controller.see(103)
+        assertEquals("close", controller.onGameEvent(GameEvent.GameEnded(MatchResult.WIN), db)?.deckId)
+
+        controller.onGameEvent(GameEvent.GameStarted, db)
+        controller.see(101, 102)
+        assertEquals("close", controller.state.value?.deckId)
+        controller.see(103)
+        assertEquals("rogue", controller.state.value?.deckId)
+    }
+
+    @Test
+    fun lastPlayedDeckComesFirst() {
+        fun game(deckId: String, at: Long) = MatchRecord(timestamp = at, deckId = deckId, result = MatchResult.WIN)
+        val imported = closeDeck.copy(updatedAt = 50)
+        val matches = listOf(game("rogue", 10), game("mage", 20), game("rogue", 30))
+        val sorted = DeckIdentifier.byLastPlayed(listOf(imported, mageLookalike, rogueDeck), matches)
+        assertEquals(listOf("rogue", "mage", "close"), sorted.map { it.id })
     }
 
     @Test

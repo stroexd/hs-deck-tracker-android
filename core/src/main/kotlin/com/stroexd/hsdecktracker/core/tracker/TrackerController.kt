@@ -18,8 +18,14 @@ class TrackerController(private val clock: () -> Long = System::currentTimeMilli
 
     private var selectedDeck: Deck? = null
 
+    /** Picked by hand during the running game: recognition doesn't replace it. */
+    private var deckPinned = false
+
     /** Decks the tracker may recognize, in priority order. */
     var deckCandidates: () -> List<Deck> = { emptyList() }
+
+    /** The player's own decks: they replace the recognized one as soon as they match better. */
+    var savedDecks: () -> List<Deck> = { emptyList() }
 
     var preferredOpponentIds: () -> Set<Int> = { emptySet() }
 
@@ -30,11 +36,13 @@ class TrackerController(private val clock: () -> Long = System::currentTimeMilli
 
     fun start(deck: Deck) {
         selectedDeck = deck
+        deckPinned = true
         _state.value = TrackerState.start(deck, clock())
     }
 
     fun stop() {
         selectedDeck = null
+        deckPinned = false
         _state.value = null
     }
 
@@ -55,6 +63,7 @@ class TrackerController(private val clock: () -> Long = System::currentTimeMilli
         when (event) {
             GameEvent.GameStarted -> {
                 seenCards.clear()
+                deckPinned = false
                 detectedPlayerClass = null
                 val now = clock()
                 val base = selectedDeck?.let { TrackerState.start(it, now) } ?: TrackerState.empty(now)
@@ -82,6 +91,7 @@ class TrackerController(private val clock: () -> Long = System::currentTimeMilli
         if (current.deckCards.isNotEmpty() && current.playerClass.isPlayable && current.playerClass != event.hsClass) {
             // The last used deck belongs to another class: recognize again
             selectedDeck = null
+            deckPinned = false
             _state.value = TrackerState.empty(current.startedAt).copy(
                 autoTracked = current.autoTracked,
                 playerClass = event.hsClass,
@@ -139,18 +149,32 @@ class TrackerController(private val clock: () -> Long = System::currentTimeMilli
         update { state -> returnSeen(state, candidates, db) }
     }
 
-    /** Recognizes the deck while none is known or the chosen one obviously doesn't match. */
+    /** A replaced card that comes back is the same copy, not a second one. */
+    private fun seenCopies(): List<List<Int>> {
+        val replaced = mutableListOf<List<Int>>()
+        val copies = mutableListOf<List<Int>>()
+        for (seen in seenCards) {
+            if (seen.returned) replaced += seen.candidates else if (!replaced.remove(seen.candidates)) copies += seen.candidates
+        }
+        return copies
+    }
+
+    /** Recognizes the deck while none is known, a saved one matches better or the chosen one obviously doesn't match. */
     private fun identifyDeck(current: TrackerState, db: CardDatabase): Boolean {
-        val seen = seenCards.map { it.candidates }
-        val deckKnown = current.deckCards.isNotEmpty()
-        val mismatch = deckKnown && seen.size >= 3 &&
-            DeckIdentifier.score(Deck(name = "", heroClass = current.playerClass, cards = current.deckCards), seen).matched * 2 < seen.size
-        if (deckKnown && !mismatch) return false
+        if (deckPinned) return false
+        val seen = seenCopies()
         val cls = detectedPlayerClass
-        val candidates = deckCandidates().filter { cls == null || it.heroClass == cls }
-        val identified = DeckIdentifier.identify(seen, candidates) ?: return false
-        if (identified.cards == current.deckCards) return false
-        if (mismatch) selectedDeck = null
+        fun identify(decks: List<Deck>) = DeckIdentifier.identify(seen, decks.filter { cls == null || it.heroClass == cls })
+        val deckKnown = current.deckCards.isNotEmpty()
+        val identified = if (deckKnown) {
+            val matched = DeckIdentifier.score(Deck(name = "", heroClass = current.playerClass, cards = current.deckCards), seen).matched
+            identify(savedDecks())?.takeIf { DeckIdentifier.score(it, seen).matched > matched }
+                ?: if (seen.size >= 3 && matched * 2 < seen.size) identify(deckCandidates()) else null
+        } else {
+            identify(deckCandidates())
+        }
+        if (identified == null || identified.cards == current.deckCards) return false
+        if (deckKnown) selectedDeck = null
         _state.value = rebuildWithDeck(current, identified, db)
         return true
     }
@@ -193,6 +217,7 @@ class TrackerController(private val clock: () -> Long = System::currentTimeMilli
 
     fun selectDeckForCurrentGame(deck: Deck, db: CardDatabase) {
         selectedDeck = deck
+        deckPinned = true
         val current = _state.value
         _state.value = if (current == null) TrackerState.start(deck, clock()) else rebuildWithDeck(current, deck, db)
     }
