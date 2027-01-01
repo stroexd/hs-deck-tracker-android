@@ -168,7 +168,7 @@ Vollständige Richtlinie (Englisch): [PRIVACY.md](PRIVACY.md).
 
 ```bash
 ./gradlew :core:test            # Unit-Tests der plattformunabhängigen Kernlogik
-./gradlew :app:assembleDebug    # Debug-APK
+./gradlew :app:assembleGithubDebug    # Debug-APK
 ```
 
 Das APK enthält nur ARM-Bibliotheken. Für einen x86_64-Emulator mit `-Pabis=x86_64` bauen; die Erkennung braucht

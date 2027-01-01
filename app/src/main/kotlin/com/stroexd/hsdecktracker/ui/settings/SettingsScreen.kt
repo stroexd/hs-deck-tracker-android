@@ -422,16 +422,18 @@ fun SettingsScreen(navController: NavHostController) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    AppUpdateSettings(
-                        enabled = settings.autoUpdates,
-                        onEnabledChange = { v ->
-                            scope.launch {
-                                container.settings.update { it.copy(autoUpdates = v) }
-                                AppUpdates.schedule(context)
-                            }
-                        },
-                        onMessage = { message -> scope.launch { snackbar.showSnackbar(message) } },
-                    )
+                    if (BuildConfig.SELF_UPDATE) {
+                        AppUpdateSettings(
+                            enabled = settings.autoUpdates,
+                            onEnabledChange = { v ->
+                                scope.launch {
+                                    container.settings.update { it.copy(autoUpdates = v) }
+                                    AppUpdates.schedule(context)
+                                }
+                            },
+                            onMessage = { message -> scope.launch { snackbar.showSnackbar(message) } },
+                        )
+                    }
                     val uriHandler = LocalUriHandler.current
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { uriHandler.openUri(Feedback.problemUrl()) }) {

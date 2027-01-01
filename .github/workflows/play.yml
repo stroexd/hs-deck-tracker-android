@@ -1,0 +1,110 @@
+# Publishes on Google Play. Every release goes to internal testing by itself; run it by hand for a build of the current
+# version or to promote the internal build to another track. Without the secret PLAY_SERVICE_ACCOUNT_JSON it only
+# builds the signed bundle (artifact `play-bundle`).
+name: Google Play
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do
+        type: choice
+        options: [ upload to internal testing, promote internal to closed testing, promote internal to production, update store listing ]
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency: play
+
+env:
+  PACKAGE: com.stroexd.hsdecktracker
+  ACTION: ${{ inputs.action || 'upload to internal testing' }}
+
+jobs:
+  play:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+      PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+      INPUT_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        run: |
+          version=${INPUT_VERSION:-$(grep -oP 'versionName.*\?: "\K[^"]+' app/build.gradle.kts)}
+          IFS=. read -r major minor patch <<< "$version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$((major * 10000 + minor * 100 + patch))" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v5
+        if: startsWith(env.ACTION, 'upload')
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        if: startsWith(env.ACTION, 'upload')
+
+      - name: Build the bundle
+        if: startsWith(env.ACTION, 'upload')
+        run: |
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in signing/keys.p12.enc -out "$RUNNER_TEMP/keys.p12" \
+            -pass env:SIGNING_PASSWORD
+          SIGNING_KEYSTORE="$RUNNER_TEMP/keys.p12" ./gradlew --no-daemon :core:test :app:bundlePlayRelease \
+            -PversionCode="$VERSION_CODE" -PversionName="$VERSION"
+          bundle=app/build/outputs/bundle/playRelease/app-play-release.aab
+          python3 scripts/check_16kb_alignment.py $bundle
+          keytool -printcert -jarfile $bundle | tee "$RUNNER_TEMP/certs.txt"
+          if ! grep -q "CN=HS Deck Tracker" "$RUNNER_TEMP/certs.txt"; then
+            echo "::error::The bundle isn't signed with the release key"; exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: startsWith(env.ACTION, 'upload')
+        with:
+          name: play-bundle
+          path: app/build/outputs/bundle/playRelease/*.aab
+          if-no-files-found: error
+
+      - name: Publish
+        run: |
+          set -o pipefail
+          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::notice::No secret PLAY_SERVICE_ACCOUNT_JSON: nothing was sent to Google Play, see docs/RELEASING.md"
+            exit 0
+          fi
+          sudo gem install fastlane -v 2.228.0 --no-document
+          key="$RUNNER_TEMP/play.json"
+          printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON" > "$key"
+          supply() {
+            fastlane supply --json_key "$key" --package_name "$PACKAGE" --skip_upload_apk true \
+              --skip_upload_changelogs true "$@" 2>&1 | tee "$RUNNER_TEMP/supply.log"
+          }
+          skip_listing=(--skip_upload_metadata true --skip_upload_images true --skip_upload_screenshots true)
+          # Google only accepts drafts until the app has been published for the first time
+          release() {
+            supply "${skip_listing[@]}" "$@" && return
+            grep -qi "draft app" "$RUNNER_TEMP/supply.log" || return 1
+            supply "${skip_listing[@]}" "$@" --release_status draft --track_promote_release_status draft
+            echo "::notice::Uploaded as a draft: publish it in the Play Console"
+          }
+          case "$ACTION" in
+            upload*) release --track internal --aab app/build/outputs/bundle/playRelease/app-play-release.aab ;;
+            *closed*) release --track internal --track_promote_to alpha --version_code "$VERSION_CODE" --skip_upload_aab true ;;
+            *production) release --track internal --track_promote_to production --version_code "$VERSION_CODE" --skip_upload_aab true ;;
+            *listing)
+              python3 -m pip install --quiet --break-system-packages pillow
+              python3 scripts/play-listing.py "$RUNNER_TEMP/listing"
+              supply --track internal --version_code "$VERSION_CODE" --skip_upload_aab true --metadata_path "$RUNNER_TEMP/listing" ;;
+          esac
+
+      - name: Remove the keys
+        if: always()
+        run: rm -f "$RUNNER_TEMP/keys.p12" "$RUNNER_TEMP/play.json"

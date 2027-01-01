@@ -29,9 +29,32 @@ version it takes the next patch version) or with a tag like `v1.4.0`. The workfl
 | GitHub | `https://github.com/stroexd/hs-deck-tracker-android/releases/latest/download/hs-deck-tracker.apk` | manual |
 | F-Droid repository | `https://raw.githubusercontent.com/stroexd/hs-deck-tracker-android/fdroid/repo` (fingerprint on the `fdroid` branch) | F-Droid, Droid-ify, Neo Store |
 | Obtainium | reads the GitHub releases | Obtainium |
+| Google Play | not published yet | Play Store |
 
 Name, descriptions and icon in the F-Droid repository come from `fastlane/metadata/android/`. CI builds the
 repository with a throwaway key on every push, so a broken setup shows up before a release.
+
+## Google Play
+
+The `play` flavor has no accessibility service (tracking by screen sharing only) and no self-update. Every release
+builds its signed App Bundle and sends it to internal testing. Actions → **Google Play** → Run workflow does the rest:
+upload the current version, promote it to closed testing or production, update the store listing from
+`fastlane/metadata/android/`. From a terminal: `gh workflow run play.yml -f action="update store listing"`.
+
+One-time setup, only possible in the browser:
+
+1. Play Console → **Create app**. Run the workflow once and upload the bundle from its artifact `play-bundle` by hand to
+   internal testing; Google's API only works for apps that already have one.
+2. Google Cloud Console: enable the *Google Play Android Developer API*, create a service account and a JSON key. Invite
+   the account's address in the Play Console (Users and permissions) with release and store listing rights for this app.
+3. Add the JSON as repository secret `PLAY_SERVICE_ACCOUNT_JSON`.
+4. Fill in the declarations (App content): privacy policy (`PRIVACY.md`), data safety, content rating, target audience,
+   foreground services (`mediaProjection`: reads the game screen; `specialUse`: overlay on top of the game).
+
+New personal developer accounts also need a closed test with 12 testers for 14 days before production.
+
+The bundle is signed with the `release` key as upload key. Unless that key is also chosen as app signing key before the
+first upload, Google signs with its own: switching between the Play and GitHub versions then needs a reinstall.
 
 ## Keys
 
